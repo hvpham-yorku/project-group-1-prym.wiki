@@ -7,7 +7,7 @@ Welcome to the PRYM project wiki! This application connects cow farm sellers wit
 - [Project Setup](Setup)
 - [Architecture](Architecture)
 - [Packages & Source Files](Packages)
-- [API Endpoints](API-Endpoints)
+- [API-Endpoints](API-Endpoints)
 - [Database Schema](Database)
 
 ## Team Members
