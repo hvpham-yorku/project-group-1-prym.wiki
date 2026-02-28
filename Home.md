@@ -16,7 +16,6 @@ Welcome to the PRYM project wiki! This application connects cow farm sellers wit
 - Jacob Kavanagh
 - Harleen Kaur
 - Katelyn Hopkins
-- Shayan Darajeh
 
 ## Tech Stack
 
