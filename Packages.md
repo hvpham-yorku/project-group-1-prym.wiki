@@ -26,6 +26,15 @@
 
 ### Backend
 
+| File | Description |
+|------|-------------|
+| `User.java` | User entity with email, password, role, username, profile picture |
+| `Session.java` | Session entity for authentication |
+| `AuthController.java` | Handles `/api/auth/*` endpoints (register, login, logout) |
+| `AuthService.java` | Password hashing, user registration, login validation |
+| `SessionService.java` | Create, validate, delete sessions |
+| `SecurityConfig.java` | CORS settings, route protection, security rules |
+| `SessionFilter.java` | Validates session cookie on each request |
 | `BuyerDataInitializer.java` | Seeds initial buyer data on startup |
 | `SellerDataInitializer.java` | Seeds initial seller data on startup |
 | `CowController.java` | Handles cow listing endpoints |
@@ -42,6 +51,16 @@
 
 ### Frontend
 
+| File | Description |
+|------|-------------|
+| `App.jsx` | Main routing configuration |
+| `AuthContext.jsx` | Global authentication state |
+| `auth.js` | API functions (login, register, logout) |
+| `Login.jsx` | Login page |
+| `BuyerSignup.jsx` | Buyer registration with profile picture upload |
+| `SellerSignup.jsx` | Seller registration with profile picture upload |
+| `BuyerDashboard.jsx` | Buyer home page |
+| `SellerDashboard.jsx` | Seller home page |
 | `CowDiagram.jsx` | Interactive diagram for selecting cow cuts |
 | `GroupCowDiagram.jsx` | Cow diagram used within group orders |
 | `EditAccountModal.jsx` | Modal for editing account details |
