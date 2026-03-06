@@ -27,7 +27,13 @@ uiserver/src/
 ├── api/                    # API calls to backend
 │   ├── auth.js             # Login, register, logout, session validation
 │   ├── buyer.js            # Buyer profile CRUD operations
+│   ├── farm.js             # Farm listing operations
+│   ├── groups.js           # Buyer group operations
 │   └── seller.js           # Seller profile CRUD operations
+├── components/             # Reusable UI components
+│   ├── CowDiagram.jsx      # Interactive cow cut diagram
+│   ├── EditAccountModal.jsx # Account editing modal
+│   └── GroupCowDiagram.jsx # Cow diagram for group orders
 ├── context/                # React context for state management
 │   └── AuthContext.jsx
 ├── pages/                  # Page components
@@ -35,13 +41,16 @@ uiserver/src/
 │   │   ├── Login.jsx
 │   │   ├── BuyerSignup.jsx
 │   │   └── SellerSignup.jsx
+│   ├── BrowseGroupsPage.jsx
 │   ├── BuyerDashboard.jsx
 │   ├── BuyerProfile.jsx
 │   ├── BuyerProfileSetup.jsx
-│   ├── SellerDashboard.jsx
-│   ├── SellerProfileSetup.jsx
+│   ├── CreateGroupPage.jsx
 │   ├── FarmListing.jsx
-│   └── FarmListingsPage.jsx
+│   ├── FarmListingsPage.jsx
+│   ├── GroupDetailPage.jsx
+│   ├── SellerDashboard.jsx
+│   └── SellerProfileSetup.jsx
 ├── assets/                 # Static assets
 │   └── data.js             # Mock data
 ├── App.jsx                 # Main app with routing
@@ -51,36 +60,60 @@ uiserver/src/
 ```
 backend/src/main/java/com/prym/backend/
 ├── config/                 # Security & filter configuration
+│   ├── BuyerDataInitializer.java
 │   ├── SecurityConfig.java
 │   ├── SessionFilter.java
 │   └── SellerDataInitializer.java
 ├── controller/             # REST API endpoints
 │   ├── AuthController.java
 │   ├── BuyerController.java
+│   ├── CertificationController.java
+│   ├── CowController.java
+│   ├── CowTypeController.java
+│   ├── GroupController.java
 │   └── SellerController.java
 ├── service/                # Business logic
 │   ├── AuthService.java
-│   ├── SessionService.java
 │   ├── BuyerService.java
-│   └── SellerService.java
+│   ├── CertificationService.java
+│   ├── CowService.java
+│   ├── CowTypeService.java
+│   ├── GroupService.java
+│   ├── SellerService.java
+│   └── SessionService.java
 ├── repository/             # Database access (JPA)
-│   ├── UserRepository.java
-│   ├── SessionRepository.java
+│   ├── BuyerGroupMemberRepository.java
+│   ├── BuyerGroupRepository.java
+│   ├── BuyerMatchRepository.java
 │   ├── BuyerRepository.java
-│   └── SellerRepository.java
+│   ├── CertificationRepository.java
+│   ├── CowCutRepository.java
+│   ├── CowRepository.java
+│   ├── CowTypeRepository.java
+│   ├── SellerRepository.java
+│   ├── SessionRepository.java
+│   └── UserRepository.java
 ├── model/                  # Entity classes
-│   ├── User.java
-│   ├── Session.java
 │   ├── Buyer.java
+│   ├── BuyerGroup.java
+│   ├── BuyerGroupMember.java
+│   ├── BuyerMatch.java
+│   ├── Certification.java
+│   ├── Cow.java
+│   ├── CowCut.java
+│   ├── CowType.java
+│   ├── Item.java
 │   ├── Seller.java
-│   └── Item.java
+│   ├── Session.java
+│   └── User.java
 └── BackendApplication.java
 ```
 ## Data Flow
+## Data Flow
 1. User interacts with React frontend
-2. Frontend calls API endpoints via `auth.js`, `buyer.js`, or `seller.js`
-3. Backend controllers (`AuthController`, `BuyerController`, `SellerController`) receive requests
-4. Services (`AuthService`, `BuyerService`, `SellerService`) process business logic
+2. Frontend calls API endpoints via `auth.js`, `buyer.js`, `seller.js`, `farm.js`, or `groups.js`
+3. Backend controllers (`AuthController`, `BuyerController`, `SellerController`, `CowController`, `CowTypeController`, `CertificationController`, `GroupController`) receive requests
+4. Services process business logic
 5. Repositories interact with H2 database via JPA
 6. Response returns through the layers
 
