@@ -27,3 +27,4 @@ These test against the **real PostgreSQL database** using `@ActiveProfiles("inte
 - AuthServiceIntegrationTest
 - BuyerServiceIntegrationTest
 - SellerServiceIntegrationTest
+- GroupServiceIntegrationTest
