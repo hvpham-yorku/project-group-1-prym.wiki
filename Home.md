@@ -44,3 +44,16 @@ Welcome to the PRYM project wiki! This application connects cow farm sellers wit
 See the [Setup](Setup) page for detailed instructions.
 
 ---
+
+## ITR2 Highlights
+
+### Major Changes
+- Migrated from H2 file-based database to **PostgreSQL** as the persistent storage engine
+- Added **group buying feature** — buyers can create/join groups and claim specific cow cuts
+- Added **cow and cut management** — sellers can list cow types, individual cows, and the system auto-generates 22 cuts per cow
+- Added **certification management** — sellers can manage farm certifications (Halal, Organic, Kosher, etc.)
+- Added **farm listings** — all authenticated users can browse farms and view detailed farm pages
+- Added **profile editing** for both buyers and sellers via an edit account modal
+- Redesigned **seller dashboard** to directly show the seller's own farm listing
+- Organized tests into explicit `unit/` and `integration/` folders
+- Added **integration tests** that run against real PostgreSQL with automatic rollback
