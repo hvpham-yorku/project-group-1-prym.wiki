@@ -1,6 +1,9 @@
 # System Architecture
+
 ## Overview
+
 PRYM follows a 3-tier architecture:
+
 ```
 ┌──────────────────┐
 │     Frontend     │
@@ -18,107 +21,185 @@ PRYM follows a 3-tier architecture:
          ▼
 ┌──────────────────┐
 │    Database      │
-│      (H2)        │
+│  (PostgreSQL)    │
+│   Port: 5432     │
 └──────────────────┘
 ```
+
+| Layer | Technology | Responsibility |
+|-------|-----------|----------------|
+| Frontend | React + Vite | UI, routing, API calls |
+| Backend | Spring Boot 4 + Java 17 | Business logic, REST API, authentication |
+| Database | PostgreSQL 14+ | Persistent storage |
+| Test DB | H2 (in-memory) | Unit tests — no PostgreSQL required |
+
+---
+
 ## Frontend Architecture
+
 ```
 uiserver/src/
-├── api/                    # API calls to backend
-│   ├── auth.js             # Login, register, logout, session validation
-│   ├── buyer.js            # Buyer profile CRUD operations
-│   ├── farm.js             # Farm listing operations
-│   ├── groups.js           # Buyer group operations
-│   └── seller.js           # Seller profile CRUD operations
-├── components/             # Reusable UI components
-│   ├── CowDiagram.jsx      # Interactive cow cut diagram
-│   ├── EditAccountModal.jsx # Account editing modal
-│   └── GroupCowDiagram.jsx # Cow diagram for group orders
-├── context/                # React context for state management
-│   └── AuthContext.jsx
-├── pages/                  # Page components
+├── api/                        # All HTTP calls to the backend
+│   ├── auth.js                 # Login, register, logout, session check, update user
+│   ├── buyer.js                # Buyer profile CRUD
+│   ├── farm.js                 # Farm listings
+│   ├── groups.js               # Group buying operations
+│   └── seller.js               # Seller profile CRUD
+├── components/                 # Reusable UI components
+│   ├── CowDiagram.jsx          # Interactive cow cut diagram (solo buyer)
+│   ├── GroupCowDiagram.jsx     # Cow diagram for group cut selection
+│   └── EditAccountModal.jsx    # Edit account info modal
+├── context/
+│   └── AuthContext.jsx         # Global auth state (current user, login/logout)
+├── pages/
 │   ├── auth/
 │   │   ├── Login.jsx
 │   │   ├── BuyerSignup.jsx
 │   │   └── SellerSignup.jsx
-│   ├── BrowseGroupsPage.jsx
-│   ├── BuyerDashboard.jsx
-│   ├── BuyerProfile.jsx
-│   ├── BuyerProfileSetup.jsx
-│   ├── CreateGroupPage.jsx
-│   ├── FarmListing.jsx
-│   ├── FarmListingsPage.jsx
-│   ├── GroupDetailPage.jsx
-│   ├── SellerDashboard.jsx
-│   └── SellerProfileSetup.jsx
-├── assets/                 # Static assets
-│   └── data.js             # Mock data
-├── App.jsx                 # Main app with routing
-└── main.jsx                # Entry point
+│   ├── BuyerDashboard.jsx      # Buyer home — groups, profile summary
+│   ├── BuyerProfile.jsx        # View/edit buyer profile
+│   ├── BuyerProfileSetup.jsx   # Post-signup profile setup
+│   ├── BrowseGroupsPage.jsx    # Browse available groups to join
+│   ├── CreateGroupPage.jsx     # Create a new group
+│   ├── GroupDetailPage.jsx     # Group details + cut selection
+│   ├── FarmListingsPage.jsx    # Browse all farm listings
+│   ├── FarmListing.jsx         # Individual farm detail page
+│   ├── SellerDashboard.jsx     # Seller home — manage farm listing
+│   └── SellerProfileSetup.jsx  # Post-signup seller profile setup
+├── assets/
+│   └── data.js                 # Static reference data (cut names, etc.)
+├── App.jsx                     # Route definitions
+└── main.jsx                    # Entry point
 ```
+
+---
+
 ## Backend Architecture
+
 ```
 backend/src/main/java/com/prym/backend/
-├── config/                 # Security & filter configuration
-│   ├── BuyerDataInitializer.java
-│   ├── SecurityConfig.java
-│   ├── SessionFilter.java
-│   └── SellerDataInitializer.java
-├── controller/             # REST API endpoints
-│   ├── AuthController.java
-│   ├── BuyerController.java
-│   ├── CertificationController.java
-│   ├── CowController.java
-│   ├── CowTypeController.java
-│   ├── GroupController.java
-│   └── SellerController.java
-├── service/                # Business logic
+├── config/
+│   ├── SecurityConfig.java         # Role-based access control, CORS, session policy
+│   ├── SessionFilter.java          # Validates SESSION_ID cookie before each request
+│   ├── BuyerDataInitializer.java   # Seeds default buyer accounts on startup
+│   └── SellerDataInitializer.java  # Seeds default seller accounts on startup
+├── controller/                     # REST endpoints — input parsing, auth checks, HTTP responses
+│   ├── AuthController.java         # /api/auth/** — register, login, logout, me, update
+│   ├── BuyerController.java        # /api/buyer/profile/** — buyer profile CRUD
+│   ├── GroupController.java        # /api/buyer/groups/** — group buying
+│   ├── SellerController.java       # /api/seller/profile/**, /api/seller/all
+│   ├── CertificationController.java# /api/seller/certifications/**
+│   ├── CowTypeController.java      # /api/seller/cow-types/**
+│   └── CowController.java          # /api/seller/cows/**
+├── service/                        # Business logic — validation, rules, orchestration
 │   ├── AuthService.java
+│   ├── SessionService.java
 │   ├── BuyerService.java
-│   ├── CertificationService.java
-│   ├── CowService.java
-│   ├── CowTypeService.java
-│   ├── GroupService.java
 │   ├── SellerService.java
-│   └── SessionService.java
-├── repository/             # Database access (JPA)
-│   ├── BuyerGroupMemberRepository.java
-│   ├── BuyerGroupRepository.java
-│   ├── BuyerMatchRepository.java
-│   ├── BuyerRepository.java
-│   ├── CertificationRepository.java
-│   ├── CowCutRepository.java
-│   ├── CowRepository.java
-│   ├── CowTypeRepository.java
-│   ├── SellerRepository.java
+│   ├── GroupService.java
+│   ├── CertificationService.java
+│   ├── CowTypeService.java
+│   └── CowService.java
+├── repository/                     # JPA interfaces — database access
+│   ├── UserRepository.java
 │   ├── SessionRepository.java
-│   └── UserRepository.java
-├── model/                  # Entity classes
+│   ├── BuyerRepository.java
+│   ├── SellerRepository.java
+│   ├── BuyerGroupRepository.java
+│   ├── BuyerGroupMemberRepository.java
+│   ├── BuyerMatchRepository.java
+│   ├── CertificationRepository.java
+│   ├── CowTypeRepository.java
+│   ├── CowRepository.java
+│   └── CowCutRepository.java
+├── model/                          # JPA entity classes — map to database tables
+│   ├── User.java
+│   ├── Session.java
 │   ├── Buyer.java
+│   ├── Seller.java
 │   ├── BuyerGroup.java
 │   ├── BuyerGroupMember.java
 │   ├── BuyerMatch.java
 │   ├── Certification.java
+│   ├── CowType.java
 │   ├── Cow.java
 │   ├── CowCut.java
-│   ├── CowType.java
-│   ├── Item.java
-│   ├── Seller.java
-│   ├── Session.java
-│   └── User.java
+│   └── Item.java
 └── BackendApplication.java
 ```
+
+---
+
 ## Data Flow
-## Data Flow
-1. User interacts with React frontend
-2. Frontend calls API endpoints via `auth.js`, `buyer.js`, `seller.js`, `farm.js`, or `groups.js`
-3. Backend controllers (`AuthController`, `BuyerController`, `SellerController`, `CowController`, `CowTypeController`, `CertificationController`, `GroupController`) receive requests
-4. Services process business logic
-5. Repositories interact with H2 database via JPA
-6. Response returns through the layers
+
+A typical request goes through the following layers:
+
+```
+Browser
+  │
+  ├─ api/*.js           (frontend API layer — builds fetch requests)
+  │
+  ▼
+AuthController /
+BuyerController /        (parses request, checks session/auth, delegates to service)
+SellerController / ...
+  │
+  ▼
+AuthService /
+BuyerService / ...       (business logic — validation, rules, orchestration)
+  │
+  ▼
+UserRepository /
+BuyerRepository / ...    (JPA — SQL queries against PostgreSQL)
+  │
+  ▼
+PostgreSQL (prymdb)
+```
+
+---
 
 ## Authentication Flow
-1. User registers or logs in via `AuthController`
-2. `SessionService` creates a session and sets `SESSION_ID` cookie
-3. `SessionFilter` validates the cookie on protected routes
-4. Controllers verify user authorization (userId matches session user)
+
+PRYM uses **cookie-based session authentication** — no JWTs.
+
+```
+1. User submits login or registration form
+         │
+         ▼
+2. AuthController calls AuthService.login() or AuthService.register()
+         │
+         ▼
+3. SessionService creates a Session record in the DB
+   and sets a SESSION_ID cookie in the HTTP response
+         │
+         ▼
+4. Browser sends SESSION_ID cookie with every subsequent request
+         │
+         ▼
+5. SessionFilter (runs before every request) validates the cookie:
+   - Looks up the session in the DB
+   - Loads the User and sets them in Spring's SecurityContext
+         │
+         ▼
+6. SecurityConfig checks the user's role against the requested route:
+   - /api/auth/**        → public
+   - /api/buyer/**       → BUYER role only
+   - /api/seller/all     → any authenticated user
+   - /api/seller/**      → SELLER role only
+         │
+         ▼
+7. Controllers do a final check: session user ID must match
+   the userId in the request (prevents cross-user data access)
+```
+
+---
+
+## Security Configuration
+
+| Route | Access |
+|-------|--------|
+| `/api/auth/**` | Public |
+| `/api/buyer/**` | Authenticated — BUYER role only |
+| `/api/seller/all` | Authenticated — any role |
+| `/api/seller/**` | Authenticated — SELLER role only |
+| All other routes | Authenticated |
