@@ -1,14 +1,14 @@
-# Bugs & Fixes Since ITR2
+# Bugs & fixes since ITR2
 
 A complete list of every bug found and fixed since the ITR2 tag, compiled by reading every commit and merge since `git tag ITR2`. Organized by category.
 
 ---
 
-## 1. Rating System Bugs
+## 1. Rating system bugs
 
 ---
 
-### BUG-01 — Rating Code Could Be Used More Than Once (Race Condition)
+### BUG-01 — Rating code could be used more than once (Race Condition)
 **Commit:** `d5f56fa` — *fix: make sure a rating code can only be used once and prevent double use of code*
 
 **Bug:**
