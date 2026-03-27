@@ -1,5 +1,4 @@
-
-## Testing Strategy
+# Testing Strategy
 
 ### Unit Tests (H2 Stub)
 Located in `test/java/com/prym/backend/unit/`. Run with:
@@ -11,8 +10,9 @@ cd backend
 These use **H2 in-memory** as the stub database (configured in `test/resources/application.properties`). Service tests use **Mockito** to mock repository dependencies. Controller tests use **MockMvc** to test HTTP endpoints in isolation.
 
 **Coverage:**
-- `unit/service/`: AuthServiceTest, BuyerServiceTest, SellerServiceTest, GroupServiceTest, CowServiceTest, CowTypeServiceTest, CertificationServiceTest
-- `unit/controller/`: LoginTest, RegisterTest, BuyerControllerTest, SellerControllerTest, GroupControllerTest, CowControllerTest, CowTypeControllerTest, CertificationControllerTest
+- `unit/service/`: AuthServiceTest, BuyerServiceTest, SellerServiceTest, GroupServiceTest, GroupServiceExtendedTest, CowServiceTest, CowTypeServiceTest, CertificationServiceTest, RatingServiceTest, SessionServiceTest
+- `unit/controller/`: LoginTest, RegisterTest, AuthControllerExtendedTest, BuyerControllerTest, SellerControllerTest, GroupControllerTest, CowControllerTest, CowTypeControllerTest, CertificationControllerTest, RatingControllerTest
+- `unit/util/`: ZipCodeUtilTest
 
 ### Integration Tests (Real PostgreSQL)
 Located in `test/java/com/prym/backend/integration/`. Run with:
@@ -28,3 +28,5 @@ These test against the **real PostgreSQL database** using `@ActiveProfiles("inte
 - BuyerServiceIntegrationTest
 - SellerServiceIntegrationTest
 - GroupServiceIntegrationTest
+- CowServiceIntegrationTest
+- RatingServiceIntegrationTest
