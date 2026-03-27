@@ -1,23 +1,28 @@
-
-## Database Design
+# Database Design
 
 PRYM uses **PostgreSQL** as its persistent database. Hibernate (`ddl-auto=update`) auto-creates and manages all tables.
 
-### Tables
+---
+
+## Tables
 
 | Table | Description |
 |-------|-------------|
 | `users` | Login accounts for all buyers and sellers |
-| `buyers` | Buyer-specific profile data (preferred cuts, quantity) |
-| `sellers` | Seller/farm profile data (shop name, address, description) |
 | `sessions` | Active login sessions (cookie-based auth) |
+| `buyers` | Buyer-specific profile data (preferred cuts) |
+| `sellers` | Seller/farm profile data (shop name, address, description, rating) |
+| `saved_farms` | Join table — buyer's bookmarked farms |
 | `certifications` | Farm certifications (Halal, Organic, etc.) |
 | `cow_types` | Breeds and pricing defined by sellers |
 | `cows` | Individual cows listed by sellers |
 | `cow_cuts` | The 22 cuts auto-generated per cow (11 cuts × 2 sides) |
+| `buyer_matches` | Buyer-to-cow matching records |
 | `buyer_groups` | Group buying groups created by buyers |
 | `buyer_group_members` | Membership and claimed cuts per group |
-| `buyer_matches` | Buyer-to-seller matching records |
+| `group_messages` | Chat messages within a buyer group |
+| `ratings` | Buyer-submitted ratings for sellers (score 1–5) |
+| `rating_codes` | One-time codes sellers generate to request a rating |
 | `items` | General item listings |
 
 ---
