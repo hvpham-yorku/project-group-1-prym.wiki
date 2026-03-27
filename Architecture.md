@@ -10,7 +10,7 @@ PRYM follows a 3-tier architecture:
 │  (React + Vite)  │
 │   Port: 5173     │
 └────────┬─────────┘
-         │ HTTP/REST (JSON)
+         │ HTTP/REST (JSON) + WebSocket (STOMP/SockJS)
          ▼
 ┌──────────────────┐
 │     Backend      │
@@ -44,11 +44,14 @@ uiserver/src/
 │   ├── buyer.js                # Buyer profile CRUD
 │   ├── farm.js                 # Farm listings
 │   ├── groups.js               # Group buying operations
+│   ├── ratings.js              # Rating code generation and submission
 │   └── seller.js               # Seller profile CRUD
 ├── components/                 # Reusable UI components
 │   ├── CowDiagram.jsx          # Interactive cow cut diagram (solo buyer)
 │   ├── GroupCowDiagram.jsx     # Cow diagram for group cut selection
 │   └── EditAccountModal.jsx    # Edit account info modal
+├── constants/
+│   └── certifications.js       # Static list of supported certification types
 ├── context/
 │   └── AuthContext.jsx         # Global auth state (current user, login/logout)
 ├── pages/
@@ -61,9 +64,10 @@ uiserver/src/
 │   ├── BuyerProfileSetup.jsx   # Post-signup profile setup
 │   ├── BrowseGroupsPage.jsx    # Browse available groups to join
 │   ├── CreateGroupPage.jsx     # Create a new group
-│   ├── GroupDetailPage.jsx     # Group details + cut selection
+│   ├── GroupDetailPage.jsx     # Group details + cut selection + chat
 │   ├── FarmListingsPage.jsx    # Browse all farm listings
 │   ├── FarmListing.jsx         # Individual farm detail page
+│   ├── SavedFarms.jsx          # Buyer's saved/bookmarked farms
 │   ├── SellerDashboard.jsx     # Seller home — manage farm listing
 │   └── SellerProfileSetup.jsx  # Post-signup seller profile setup
 ├── assets/
@@ -81,16 +85,20 @@ backend/src/main/java/com/prym/backend/
 ├── config/
 │   ├── SecurityConfig.java         # Role-based access control, CORS, session policy
 │   ├── SessionFilter.java          # Validates SESSION_ID cookie before each request
+│   ├── WebSocketConfig.java        # STOMP/SockJS WebSocket broker configuration
 │   ├── BuyerDataInitializer.java   # Seeds default buyer accounts on startup
-│   └── SellerDataInitializer.java  # Seeds default seller accounts on startup
+│   ├── SellerDataInitializer.java  # Seeds default seller accounts on startup
+│   └── GroupDataInitializer.java   # Seeds default groups on startup
 ├── controller/                     # REST endpoints — input parsing, auth checks, HTTP responses
-│   ├── AuthController.java         # /api/auth/** — register, login, logout, me, update
-│   ├── BuyerController.java        # /api/buyer/profile/** — buyer profile CRUD
-│   ├── GroupController.java        # /api/buyer/groups/** — group buying
-│   ├── SellerController.java       # /api/seller/profile/**, /api/seller/all
+│   ├── AuthController.java         # /api/auth/**
+│   ├── BuyerController.java        # /api/buyer/profile/** + saved farms
+│   ├── GroupController.java        # /api/buyer/groups/**
+│   ├── ChatController.java         # WebSocket — /app/chat/{groupId}
+│   ├── SellerController.java       # /api/seller/profile/**, /api/seller/all, cow-types (public)
 │   ├── CertificationController.java# /api/seller/certifications/**
 │   ├── CowTypeController.java      # /api/seller/cow-types/**
-│   └── CowController.java          # /api/seller/cows/**
+│   ├── CowController.java          # /api/seller/cows/**
+│   └── RatingController.java       # /api/ratings/**
 ├── service/                        # Business logic — validation, rules, orchestration
 │   ├── AuthService.java
 │   ├── SessionService.java
@@ -99,7 +107,8 @@ backend/src/main/java/com/prym/backend/
 │   ├── GroupService.java
 │   ├── CertificationService.java
 │   ├── CowTypeService.java
-│   └── CowService.java
+│   ├── CowService.java
+│   └── RatingService.java
 ├── repository/                     # JPA interfaces — database access
 │   ├── UserRepository.java
 │   ├── SessionRepository.java
@@ -108,10 +117,13 @@ backend/src/main/java/com/prym/backend/
 │   ├── BuyerGroupRepository.java
 │   ├── BuyerGroupMemberRepository.java
 │   ├── BuyerMatchRepository.java
+│   ├── GroupMessageRepository.java
 │   ├── CertificationRepository.java
 │   ├── CowTypeRepository.java
 │   ├── CowRepository.java
-│   └── CowCutRepository.java
+│   ├── CowCutRepository.java
+│   ├── RatingRepository.java
+│   └── RatingCodeRepository.java
 ├── model/                          # JPA entity classes — map to database tables
 │   ├── User.java
 │   ├── Session.java
@@ -120,11 +132,17 @@ backend/src/main/java/com/prym/backend/
 │   ├── BuyerGroup.java
 │   ├── BuyerGroupMember.java
 │   ├── BuyerMatch.java
+│   ├── GroupMessage.java
 │   ├── Certification.java
 │   ├── CowType.java
 │   ├── Cow.java
 │   ├── CowCut.java
+│   ├── Rating.java
+│   ├── RatingCode.java
 │   └── Item.java
+├── util/
+│   ├── ZipCodeUtil.java            # Postal code validation, normalization, geocoding
+│   └── DistanceUtil.java           # Haversine distance calculation between coordinates
 └── BackendApplication.java
 ```
 
@@ -178,6 +196,7 @@ PRYM uses **cookie-based session authentication** — no JWTs.
          ▼
 5. SessionFilter (runs before every request) validates the cookie:
    - Looks up the session in the DB
+   - Deletes expired sessions automatically
    - Loads the User and sets them in Spring's SecurityContext
          │
          ▼
@@ -186,6 +205,7 @@ PRYM uses **cookie-based session authentication** — no JWTs.
    - /api/buyer/**       → BUYER role only
    - /api/seller/all     → any authenticated user
    - /api/seller/**      → SELLER role only
+   - /api/ratings/**     → any authenticated user (GET is public)
          │
          ▼
 7. Controllers do a final check: session user ID must match
@@ -202,4 +222,7 @@ PRYM uses **cookie-based session authentication** — no JWTs.
 | `/api/buyer/**` | Authenticated — BUYER role only |
 | `/api/seller/all` | Authenticated — any role |
 | `/api/seller/**` | Authenticated — SELLER role only |
+| `/api/ratings/{sellerUsername}` (GET) | Public |
+| `/api/ratings/**` | Authenticated |
+| `/ws/**` | Authenticated (STOMP principal required) |
 | All other routes | Authenticated |
