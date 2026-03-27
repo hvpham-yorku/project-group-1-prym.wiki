@@ -80,6 +80,58 @@ Frontend runs on: http://localhost:5173
 
 ---
 
+## Updating an Existing Installation
+
+If you already have the project running but pulled new changes and things are broken, your database schema is likely out of date. Hibernate uses `ddl-auto=update`, which adds new columns and tables automatically — but it does **not** drop or rename old ones. Some updates require a clean reset.
+
+### Option A — Full Reset (recommended)
+
+Wipes all data and lets Hibernate rebuild the schema from scratch.
+
+1. Open SQL Shell (psql) and run:
+```sql
+DROP DATABASE prymdb;
+CREATE DATABASE prymdb;
+```
+
+2. Restart the backend:
+```bash
+cd backend
+.\mvnw spring-boot:run   # Windows
+./mvnw spring-boot:run   # Mac / Linux
+```
+
+Hibernate will recreate all tables and re-seed the default test accounts automatically.
+
+### Option B — Pull New Dependencies
+
+If the backend starts but crashes or behaves unexpectedly after a `git pull`, dependencies may have changed:
+
+```bash
+# Backend — force Maven to re-download dependencies
+cd backend
+.\mvnw clean install   # Windows
+./mvnw clean install   # Mac / Linux
+
+# Frontend — reinstall npm packages
+cd uiserver
+npm install
+```
+
+### Signs You Need a Schema Reset
+
+| Symptom | Likely Cause |
+|---------|--------------|
+| `column "xyz" of relation "table" does not exist` | New column added, old DB doesn't have it |
+| `Large Objects may not be used in auto-commit mode` | Old BYTEA/LOB column type conflict |
+| `ERROR: relation "table_name" does not exist` | New table added, Hibernate didn't create it cleanly |
+| Startup hangs or silently fails after a pull | Dependency or schema mismatch |
+| Test accounts missing on startup | Seeder ran before tables were ready — reset and restart |
+
+When in doubt, **Option A (full reset) is always safe** — it takes under a minute and guarantees a clean state.
+
+---
+
 ## Running Tests
 
 ### Unit Tests (no database required — uses H2 in-memory)
