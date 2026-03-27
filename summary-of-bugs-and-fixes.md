@@ -1,27 +1,25 @@
-# Bugs & fixes since ITR2
+# bugs & fixes since ITR2
 
-A complete list of every bug found and fixed since the ITR2 tag, compiled by reading every commit and merge since `git tag ITR2`. Organized by category.
-
----
-
-## 1. Rating system bugs
+Every bug found and fixed since the ITR2 tag, pulled from reading each commit and merge in `git log ITR2..HEAD`. Organized by area.
 
 ---
 
-### BUG-01 — Rating code could be used more than once (Race Condition)
-**Commit:** `d5f56fa` — *fix: make sure a rating code can only be used once and prevent double use of code*
+## 1. rating system
 
-**Bug:**
+---
+
+### BUG-01 — rating code could be used more than once
+**commit:** `d5f56fa`
+
 The original `submitRating` flow was:
 1. `findByCode(code)` — fetch the code
 2. `if (ratingCode.isUsed())` — check the flag
 3. `ratingCode.setUsed(true)` — mark it used
 4. `ratingCodeRepository.save(ratingCode)` — persist
 
-Steps 1–4 are not atomic. Two concurrent requests could both pass the `isUsed()` check before either one writes `used = true`, allowing a single code to be redeemed twice.
+steps 1–4 are not atomic. two concurrent requests could both pass the `isUsed()` check before either one writes `used = true`, letting the same code be redeemed twice.
 
-**Fix:**
-Replaced the read-check-write pattern with an atomic SQL `UPDATE` via a new `@Modifying` repository method:
+**fix:** replaced the read-check-write pattern with an atomic SQL `UPDATE` via a new `@Modifying` repository method:
 
 ```java
 @Modifying
@@ -29,15 +27,14 @@ Replaced the read-check-write pattern with an atomic SQL `UPDATE` via a new `@Mo
 int markAsUsed(@Param("code") String code);
 ```
 
-If 0 rows are affected, the code was already used (or never existed) and a `RuntimeException("Invalid or already-used code.")` is thrown immediately — no second request can slip through.
+if 0 rows are affected, the code was already used (or never existed) and throws `"Invalid or already-used code."` immediately.
 
 ---
 
-### BUG-02 — Rating Average Recalculated from Full Table Instead of Stored Value
-**Commits:** `1b7b196` — *Refactored rating average calculation*  and `a864563` — *minor fixes and added some tests*
+### BUG-02 — rating average was being recalculated from the full table on every submission
+**commits:** `1b7b196`, `a864563`
 
-**Bug (Part A — `submitRating`):**
-After saving a new rating, the service re-queried all ratings from the database to compute the new average:
+after saving a new rating, the service re-queried all ratings from the database to recompute the average:
 
 ```java
 List<Rating> allRatings = ratingRepository.findBySeller(seller);
@@ -46,19 +43,9 @@ seller.setAverageRating(newAverage);
 seller.setTotalRatings(allRatings.size());
 ```
 
-This is O(n) per submission, bypasses pessimistic locking, and can produce stale values under concurrent load.
+this is O(n) per submission and can produce stale values under concurrent load. `getFarmRatings` had the same problem — it was also recalculating instead of reading the stored `averageRating` field.
 
-**Bug (Part B — `getFarmRatings`):**
-`getFarmRatings` also computed the average on-the-fly:
-
-```java
-double average = ratings.stream().mapToInt(Rating::getScore).average().orElse(0.0);
-```
-
-Instead of returning the already-maintained `seller.getAverageRating()` field.
-
-**Fix:**
-Replaced both with an incremental running-average formula:
+**fix:** replaced both with an incremental running average:
 
 ```java
 int newTotal = seller.getTotalRatings() + 1;
@@ -67,18 +54,16 @@ seller.setAverageRating(newAverage);
 seller.setTotalRatings(newTotal);
 ```
 
-`getFarmRatings` now returns `seller.getAverageRating()` and `seller.getTotalRatings()` directly from the cached fields on the `Seller` entity.
+`getFarmRatings` now reads `seller.getAverageRating()` and `seller.getTotalRatings()` directly from the cached fields.
 
 ---
 
-### BUG-03 — Lost-Update Race Condition on Seller Rating Fields
-**Commit:** `a864563` — *minor fixes and added some tests*
+### BUG-03 — lost-update race condition on seller rating fields
+**commit:** `a864563`
 
-**Bug:**
-Even after fixing the average calculation formula, two concurrent rating submissions could both read the same `(averageRating, totalRatings)` snapshot from `Seller`, compute the same new average, and then one write would silently overwrite the other's update — effectively dropping one rating.
+even after fixing the average formula, two concurrent rating submissions could both read the same `(averageRating, totalRatings)` snapshot, compute the same new average independently, and one write would silently overwrite the other — effectively dropping a rating.
 
-**Fix:**
-Added a `PESSIMISTIC_WRITE` lock query to `SellerRepository`:
+**fix:** added a pessimistic write lock to `SellerRepository`:
 
 ```java
 @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -86,26 +71,24 @@ Added a `PESSIMISTIC_WRITE` lock query to `SellerRepository`:
 Optional<Seller> findByIdForUpdate(@Param("id") Long id);
 ```
 
-`submitRating` now calls `sellerRepository.findByIdForUpdate(...)` instead of the plain `ratingCode.getSeller()`, ensuring concurrent submissions serialize at the DB level.
+`submitRating` now calls `sellerRepository.findByIdForUpdate(...)` so concurrent submissions serialize at the DB level.
 
 ---
 
-### BUG-04 — `Seller.averageRating` / `totalRatings` Had No `@Column` Annotation and Duplicate Declarations
-**Commits:** `76bd5bd` — *fixed issue with rating values*  and `1b7b196`
+### BUG-04 — `averageRating` and `totalRatings` had no `@Column` annotation and were declared twice
+**commits:** `76bd5bd`, `1b7b196`
 
-**Bug:**
-The `Seller` model had `averageRating` and `totalRatings` declared without `@Column(nullable = false)` and without Java default values, meaning they defaulted to the Java primitive defaults (`0.0` / `0`), but nothing enforced this at the database level. One intermediate commit accidentally introduced duplicate field declarations, causing a compilation error:
+the `Seller` model originally had these fields with no `@Column(nullable = false)` and no java defaults. an intermediate commit accidentally introduced duplicate declarations that caused a compile error:
 
 ```java
-private double averageRating = 0.0;   // duplicate 1
-private int totalRatings = 0;         // duplicate 2
+private double averageRating = 0.0;   // first declaration
+private int totalRatings = 0;
 ...
 @Column(nullable = false)
-private double averageRating = 0.0;   // duplicate — compile error
+private double averageRating = 0.0;   // duplicate — doesn't compile
 ```
 
-**Fix:**
-Deduplicated and applied proper annotations:
+**fix:** deduplicated with proper annotations:
 
 ```java
 @Column(nullable = false)
@@ -117,14 +100,12 @@ private int totalRatings = 0;
 
 ---
 
-### BUG-05 — Missing Security Config Rules for Rating Endpoints
-**Commit:** `f191cf8` — *Added generate rating code UI and fixed security config*
+### BUG-05 — no security config rules for rating endpoints
+**commit:** `f191cf8`
 
-**Bug:**
-Spring Security had no rules for `/api/ratings/**`. The `/api/seller/**` catch-all was blocking buyers from accessing `/api/ratings/submit`, and `/api/ratings/generate-code` was potentially accessible to non-sellers.
+spring security had no rules for `/api/ratings/**`. the `/api/seller/**` catch-all was blocking buyers from hitting `/api/ratings/submit`, and `/api/ratings/generate-code` wasn't locked to sellers.
 
-**Fix:**
-Added explicit rules before the catch-alls:
+**fix:**
 
 ```java
 .requestMatchers("/api/ratings/generate-code").hasRole("SELLER")
@@ -134,33 +115,25 @@ Added explicit rules before the catch-alls:
 
 ---
 
-## 2. Certification Bugs
+## 2. certifications
 
 ---
 
-### BUG-06 — `deleteCertification` Had No Ownership Check
-**Commit:** `a864563` — *minor fixes and added some tests*
+### BUG-06 — `deleteCertification` had no ownership check
+**commit:** `a864563`
 
-**Bug:**
-`certificationService.deleteCertification(certId)` deleted any certification by ID with no verification that the certification belonged to the requesting seller. A seller could delete another seller's certifications simply by guessing the cert ID.
+`certificationService.deleteCertification(certId)` deleted any cert by ID with no check that it actually belonged to the requesting seller. any seller could delete another seller's certifications by guessing the cert ID.
 
-**Fix:**
-Method signature changed to `deleteCertification(Long userId, Long certId)`. The service now:
-1. Fetches the seller by `userId`
-2. Fetches the cert by `certId`
-3. Verifies `cert.getSeller().getId().equals(seller.getId())`
-4. Throws `"Certification does not belong to this seller"` if ownership fails
+**fix:** method signature changed to `deleteCertification(Long userId, Long certId)`. it now fetches the seller by `userId`, fetches the cert by `certId`, and verifies `cert.getSeller().getId().equals(seller.getId())` before deleting.
 
 ---
 
-### BUG-07 — `CertificationController` Missing `SELLER` Role Check on Add/Update/Delete Endpoints
-**Commits:** `0339e14` — *Added annotations to deleteBySellerId and SELLER role check on certifications endpoints*  and `a864563`
+### BUG-07 — bulk update and delete cert endpoints were missing a seller role check
+**commits:** `0339e14`, `a864563`
 
-**Bug:**
-The `PUT /certifications` (bulk replace) and `DELETE /certifications` endpoints validated the session (so the user had to be logged in) but never checked `user.getRole() == SELLER`. Any authenticated `BUYER` could call these endpoints.
+`PUT /certifications` (bulk replace) and `DELETE /certifications` checked that the session was valid but never checked if the user was a `SELLER`. any logged-in buyer could have called these.
 
-**Fix:**
-Added role guard to all three mutating endpoints:
+**fix:**
 
 ```java
 if (sessionUser.get().getRole() != User.Role.SELLER) {
@@ -170,14 +143,12 @@ if (sessionUser.get().getRole() != User.Role.SELLER) {
 
 ---
 
-### BUG-08 — `CertificationRepository.deleteBySellerId` Missing `@Modifying` Annotation
-**Commits:** `0339e14` and `777e7cc` — *minor fixes dealing with promise states and refetching server state*
+### BUG-08 — `deleteBySellerId` was missing `@Modifying`
+**commits:** `0339e14`, `777e7cc`
 
-**Bug:**
-`void deleteBySellerId(Long sellerId)` is a bulk-delete derived query. Spring Data JPA requires `@Modifying` on any `@Query` or derived mutation that isn't a simple `save`/`delete(entity)`. Without it, the method executes as a `SELECT` (or throws at runtime), meaning calling `setCertifications` would insert new certs without deleting the old ones first, creating duplicates.
+`void deleteBySellerId(Long sellerId)` is a bulk delete. spring data JPA requires `@Modifying` on any derived mutation that isn't a plain `save`/`delete(entity)`. without it the method runs as a select (or throws at runtime), so `setCertifications` was inserting new certs without deleting the old ones first — creating duplicates.
 
-**Fix:**
-Added `@Modifying` and `@Transactional` to the method:
+**fix:**
 
 ```java
 @Modifying
@@ -187,14 +158,12 @@ void deleteBySellerId(Long sellerId);
 
 ---
 
-### BUG-09 — `setCertifications` Silent Failure on Invalid Enum Name
-**Commit:** `38d3b27` — *Added better error message handling to certification service method*
+### BUG-09 — invalid certification name threw a cryptic internal error
+**commit:** `38d3b27`
 
-**Bug:**
-`Certification.CertificationType.valueOf(name)` threw a bare `IllegalArgumentException` with the message `"No enum constant com.prym.backend.model.Certification.CertificationType.FOO"` — an opaque error that leaked internal class names to the frontend.
+`Certification.CertificationType.valueOf(name)` threw `IllegalArgumentException: No enum constant com.prym.backend.model.Certification.CertificationType.FOO` — the full internal class path was leaking to the frontend and gave no hint of what valid values looked like.
 
-**Fix:**
-Wrapped in try/catch and rethrows with a human-readable message listing all valid options:
+**fix:** wrapped in try/catch, now throws a readable message:
 
 ```java
 try {
@@ -208,43 +177,34 @@ try {
 
 ---
 
-## 3. Saved Farms Bugs
+## 3. saved farms
 
 ---
 
-### BUG-10 — `getSavedFarms` and `saveFarm` Used Non-Existent `@PathVariable`
-**Commit:** `db2f814` — *fixed saved farms not showing*
+### BUG-10 — `getSavedFarms` and `saveFarm` declared a `@PathVariable` that wasn't in the URL
+**commit:** `db2f814`
 
-**Bug:**
-`GET /api/buyer/all` and `PATCH /api/buyer/all` had `@PathVariable Long userId` in their method signatures, but the URL had no `{userId}` segment — causing Spring to throw a `MissingPathVariableException` on every request, so saved farms never loaded.
+`GET /api/buyer/all` and `PATCH /api/buyer/all` both had `@PathVariable Long userId` in their signatures, but the URL had no `{userId}` segment. spring threw `MissingPathVariableException` on every call, so saved farms never loaded.
 
-**Fix:**
-Removed the path variable from both methods and replaced with:
-
-```java
-Long userId = getLoggedInUserId();
-```
+**fix:** removed the path variable and switched to `getLoggedInUserId()`.
 
 ---
 
-### BUG-11 — `removeSavedFarm` Endpoint Had Wrong Path Variable Format
-**Commit:** `fdeb030` — *fixed issue with remove api endpoint not working*
+### BUG-11 — `removeSavedFarm` endpoint was mapping farm ID as a path variable
+**commit:** `fdeb030`
 
-**Bug:**
-`DELETE /api/buyer/all/{farm}` — the path included `{farm}` as a path variable, but the frontend was sending the farm object as a JSON request body (not in the URL). The mapping never matched.
+`DELETE /api/buyer/all/{farm}` expected the farm ID in the URL, but the frontend was sending the whole farm object as a JSON body. the mapping never matched.
 
-**Fix:**
-Changed to `@DeleteMapping("/all")` with `@RequestBody Seller farm`.
+**fix:** changed to `@DeleteMapping("/all")` with `@RequestBody Seller farm`.
 
 ---
 
-### BUG-12 — `removeSavedFarm` Frontend Request Missing Content-Type and Body
-**Commit:** `fdeb030`
+### BUG-12 — `removeSavedFarm` request was missing the content-type header and body
+**commit:** `fdeb030`
 
-**Bug:**
-`farm.js` called `DELETE /api/buyer/all` with only `credentials: 'include'` — no `Content-Type: application/json` header and no body. The backend expected a JSON body to deserialize into a `Seller` object.
+`farm.js` was calling `DELETE /api/buyer/all` with only `credentials: 'include'` — no `Content-Type` and no body. the backend was expecting a JSON body to deserialize into a `Seller`.
 
-**Fix:**
+**fix:**
 
 ```js
 const response = await fetch("/api/buyer/all", {
@@ -258,28 +218,21 @@ if (!response.ok) throw new Error(`Failed to remove farm: ${response.status}`);
 
 ---
 
-### BUG-13 — `removeSavedFarm` Endpoint Renamed but Frontend Still Calling Old URL
-**Commit:** `f6a3112` — *fixes applied*
+### BUG-13 — endpoint was renamed on the backend but the frontend was still calling the old URL
+**commit:** `f6a3112`
 
-**Bug:**
-The backend endpoint was renamed from `/api/buyer/all` to `/api/buyer/saved-farms`, but `farm.js` was still calling `/api/buyer/all`. Every unsave attempt returned 404.
+the remove endpoint was renamed from `/api/buyer/all` to `/api/buyer/saved-farms`, but `farm.js` wasn't updated. every unsave attempt returned 404.
 
-**Fix:**
-Updated `farm.js`:
-
-```js
-const response = await fetch("/api/buyer/saved-farms", { ... });
-```
+**fix:** updated `farm.js` to call `/api/buyer/saved-farms`.
 
 ---
 
-### BUG-14 — `removeSavedFarm` Missing Null Check for `sellerId`
-**Commit:** `f6a3112`
+### BUG-14 — `removeSavedFarm` had no null check on `sellerId`
+**commit:** `f6a3112`
 
-**Bug:**
-`BuyerController.removeSavedFarm` extracted `body.get("sellerId")` with no null check. If the request body was malformed, the service call would receive `null` and throw an opaque NullPointerException instead of a proper error response.
+`BuyerController.removeSavedFarm` extracted `body.get("sellerId")` with no null guard. a malformed request would pass `null` into the service and throw a NullPointerException with no useful error message.
 
-**Fix:**
+**fix:**
 
 ```java
 if (sellerId == null) {
@@ -289,19 +242,18 @@ if (sellerId == null) {
 
 ---
 
-### BUG-15 — Saved Farms Filter Used Reference Equality Instead of ID Comparison
-**Commit:** `f6a3112`
+### BUG-15 — saved farms filter used reference equality instead of comparing IDs
+**commit:** `f6a3112`
 
-**Bug:**
-In `SavedFarms.jsx`, after an unsave the local state was updated with:
+in `SavedFarms.jsx`:
 
 ```js
 setFarms((prev) => prev.filter((f) => f != farm));
 ```
 
-JavaScript objects are compared by reference — `f != farm` is always `true` for different object instances (even with the same data), so the filter never removed anything.
+javascript objects are compared by reference, so `f != farm` is always `true` for different object instances even if the data is identical — the filter never removed anything.
 
-**Fix:**
+**fix:**
 
 ```js
 setFarms((prev) => prev.filter((f) => f.id !== farm.id));
@@ -309,13 +261,12 @@ setFarms((prev) => prev.filter((f) => f.id !== farm.id));
 
 ---
 
-### BUG-16 — `saveFarm` Allowed Duplicate Saves
-**Commit:** `8f971b6` — *minor fixes*
+### BUG-16 — clicking "save farm" multiple times added duplicates
+**commit:** `8f971b6`
 
-**Bug:**
-Every click of "Save Farm" called `buyerService.saveFarm(userId, farm)` unconditionally — if a buyer clicked the button twice or navigated back and clicked again, the farm could be added to the join table multiple times.
+every click unconditionally called `buyerService.saveFarm(userId, farm)` — no guard against saving the same farm twice. double-clicking or navigating away and back would add duplicates to the join table.
 
-**Fix:**
+**fix:**
 
 ```java
 Buyer buyer = buyerService.getBuyerProfile(userId);
@@ -326,15 +277,14 @@ if (!buyer.getSavedFarms().contains(farm)) {
 
 ---
 
-## 4. SellerService / Seller Dashboard Bugs
+## 4. seller service / dashboard
 
 ---
 
-### BUG-17 — `updateSellerProfile` Overwrote Fields with `null`
-**Commit:** `792cbd4` — *fixed the shopname not showing in seller dashboard*
+### BUG-17 — `updateSellerProfile` was overwriting fields with null on partial updates
+**commit:** `792cbd4`
 
-**Bug:**
-`SellerService.updateSellerProfile` unconditionally set all four fields:
+`SellerService.updateSellerProfile` was unconditionally setting all four fields:
 
 ```java
 seller.setShopName(shopName);
@@ -343,9 +293,9 @@ seller.setDescription(description);
 seller.setCategory(category);
 ```
 
-If the frontend only sent `shopName` and left the others as `null`, the service erased the existing `shopAddress`, `description`, and `category` — causing the shop name and other fields to disappear from the dashboard after any partial update.
+if the frontend only sent `shopName` and left the others as `null`, the service erased the existing `shopAddress`, `description`, and `category`. that's why fields were disappearing from the dashboard after any edit.
 
-**Fix:**
+**fix:**
 
 ```java
 if (shopName != null)    seller.setShopName(shopName);
@@ -356,36 +306,29 @@ if (category != null)    seller.setCategory(category);
 
 ---
 
-### BUG-18 — Seller Profile Setup Page Broken (Certification API Not Called)
-**Commit:** `ec38edd` — *fixed the seller complete signup page*
+### BUG-18 — seller profile setup page never actually saved certifications
+**commit:** `ec38edd`
 
-**Bug:**
-The `SellerProfileSetup.jsx` page was missing the `setCertifications` API call entirely. Sellers completing their sign-up would see the certs UI, select options, and submit — but the certifications were never sent to the backend.
+`SellerProfileSetup.jsx` was missing the `setCertifications` API call entirely. sellers would go through the sign-up flow, pick their certifications, submit — and nothing was sent to the backend.
 
-**Fix:**
-Added the full cert flow: `updateSellerProfile` to save description, then `setCertifications` to save selected certifications, with proper async sequencing.
+**fix:** added the full cert flow after `updateSellerProfile` completes.
 
 ---
 
-## 5. Frontend / UI Bugs
+## 5. frontend / UI
 
 ---
 
-### BUG-19 — Save Farm Button Had `OnClick` Instead of `onClick` and Called Function Immediately
-**Commit:** `8f971b6`
-
-**Bug:**
-In `FarmListing.jsx`:
+### BUG-19 — save farm button used `OnClick` (wrong case) and called the function on render
+**commit:** `8f971b6`
 
 ```jsx
 <button style={styles.button} OnClick={saveFarm(farm)}>Save Farm</button>
 ```
 
-Two problems:
-1. `OnClick` (capital O) is not a valid React event — the button had no click handler.
-2. `saveFarm(farm)` (no arrow function wrapper) called the function immediately on every render instead of on click.
+two problems: `OnClick` with a capital O is not a valid react prop — so the button had no click handler. and `saveFarm(farm)` without an arrow wrapper runs immediately on every render.
 
-**Fix:**
+**fix:**
 
 ```jsx
 <button style={styles.button} onClick={() => saveFarm(farm)}>Save Farm</button>
@@ -393,19 +336,16 @@ Two problems:
 
 ---
 
-### BUG-20 — JSX Style Object Used Assignment Syntax (`=`) Instead of Colon (`:`)
-**Commit:** `76bd5bd` — *fixed issue with rating values*
-
-**Bug:**
-`FarmListing.jsx` had:
+### BUG-20 — JSX style object used `=` instead of `:`
+**commit:** `76bd5bd`
 
 ```jsx
 <div style={{width='100%', height='300'}} alt="farm image"/>
 ```
 
-Using `=` inside an object literal is a JavaScript syntax error — this would cause the entire component to crash.
+`=` inside an object literal is a syntax error — the whole component would crash on load.
 
-**Fix:**
+**fix:**
 
 ```jsx
 <div style={{width: '100%', height: '300'}} />
@@ -413,45 +353,34 @@ Using `=` inside an object literal is a JavaScript syntax error — this would c
 
 ---
 
-### BUG-21 — `ProtectedRoute` Redirected Buyers to Wrong URL
-**Commit:** `0501e29` — *fixed main page*
+### BUG-21 — `ProtectedRoute` was sending buyers to the wrong URL
+**commit:** `0501e29`
 
-**Bug:**
-In `App.jsx`, when a buyer tried to access a seller-only route they were redirected to `/buyer/farmlistings`. This route does not exist as a standalone path in the router (farm listings live under `/buyer/farmlistings` but as a nested layout). Additionally, the post-login redirect for buyers sent them to `/buyer/farmlistings` instead of their profile page.
+when a buyer tried to access a seller-only route they were redirected to `/buyer/farmlistings`, which isn't a valid standalone route. the post-login redirect for buyers had the same wrong path.
 
-**Fix:**
-Changed both redirect targets to `/buyer/profile` — the correct buyer landing page:
-
-```jsx
-<Navigate to={user.role === 'BUYER' ? '/buyer/profile' : '/seller/dashboard'} />
-```
+**fix:** both redirects changed to `/buyer/profile`.
 
 ---
 
-### BUG-22 — `BuyerDashboard` Had a Confusing "← Back" Button with No Context
-**Commit:** `0501e29`
+### BUG-22 — buyer dashboard had a "← back" button that pointed nowhere useful
+**commit:** `0501e29`
 
-**Bug:**
-`BuyerDashboard.jsx` had a "← Back" button in the banner that linked to `/buyer/farmlistings`. On a dashboard page there is no prior context to "go back" to — it was misleading and caused navigation confusion.
+`BuyerDashboard.jsx` had a back button linking to `/buyer/farmlistings` in the banner. on a dashboard page there's no prior context to go back to — it was just confusing.
 
-**Fix:**
-Removed the button and its associated style (`backBtn`) entirely.
+**fix:** removed the button and its style entirely.
 
 ---
 
-### BUG-23 — `getCowTypes` Missing `credentials: 'include'`
-**Commit:** `f6a3112`
-
-**Bug:**
-`farm.js`:
+### BUG-23 — `getCowTypes` was missing `credentials: 'include'`
+**commit:** `f6a3112`
 
 ```js
 const response = await fetch(`/api/seller/${farmId}/cow-types`);
 ```
 
-The session cookie (`SESSION_ID`) was not sent because `credentials: 'include'` was missing. The backend authenticated this endpoint for logged-in users, so the request returned 401/403.
+the session cookie wasn't being sent, so the backend rejected the request with 401/403.
 
-**Fix:**
+**fix:**
 
 ```js
 const response = await fetch(`/api/seller/${farmId}/cow-types`, { credentials: 'include' });
@@ -459,13 +388,12 @@ const response = await fetch(`/api/seller/${farmId}/cow-types`, { credentials: '
 
 ---
 
-### BUG-24 — `deleteCowType` Crashed on HTTP 204 No Content Response
-**Commit:** `f6a3112`
+### BUG-24 — `deleteCowType` crashed when the backend returned 204 no content
+**commit:** `f6a3112`
 
-**Bug:**
-After a successful delete, the backend returned HTTP `204 No Content` with an empty body. `seller.js` then called `response.json()` unconditionally — which throws a JSON parse error on an empty body.
+after a successful delete the backend returned HTTP 204 with no body. `seller.js` called `response.json()` unconditionally, which throws a parse error on an empty body.
 
-**Fix:**
+**fix:**
 
 ```js
 if (response.status === 204) return {};
@@ -474,14 +402,12 @@ const data = await response.json();
 
 ---
 
-### BUG-25 — `SellerProfileSetup` Ran `updateSellerProfile` and `setCertifications` in Parallel
-**Commit:** `777e7cc` — *minor fixes dealing with promise states and refetching server state*
+### BUG-25 — `SellerProfileSetup` ran `updateSellerProfile` and `setCertifications` in parallel
+**commit:** `777e7cc`
 
-**Bug:**
-`Promise.all([updateSellerProfile(...), setCertifications(...)])` runs both concurrently. `setCertifications` deletes all existing certs and re-inserts the selected ones. If both run at the same time, a read of the seller's certifications mid-flight can return a partial or empty list.
+`Promise.all([updateSellerProfile(...), setCertifications(...)])` ran both at the same time. `setCertifications` deletes all existing certs and re-inserts — if a read happened mid-flight the certs list could come back empty or partial.
 
-**Fix:**
-Changed to sequential `await`:
+**fix:** changed to sequential awaits:
 
 ```js
 await updateSellerProfile(user.id, { description });
@@ -490,57 +416,44 @@ await setCertifications(user.id, selectedCerts);
 
 ---
 
-## 6. Model / Data Bugs
+## 6. model / data
 
 ---
 
-### BUG-26 — `Buyer` Model Had a Dead `quantity` Field Everywhere
-**Commit:** `4f27ce1` — *removed all instances of the quantity field since it is useless*
+### BUG-26 — `Buyer` model had a dead `quantity` field across the whole stack
+**commit:** `4f27ce1`
 
-**Bug:**
-The `Buyer` model had a `quantity` field (`"Quarter cow"`, `"Half cow"`, `"Whole cow"`) that was propagated through `BuyerService`, `BuyerController`, `BuyerProfileSetup.jsx`, `BuyerDashboard.jsx`, `buyer.js`, and every related test. This field was never used in any business logic — the group cut-selection system (`claimedCuts`) made it redundant, and having it in the API confused implementers about what data belonged where.
+the `Buyer` model had a `quantity` field (`"Quarter cow"`, `"Half cow"`, etc.) that was wired through the service, controller, frontend pages, and every test — but never used in any actual business logic. the group cut-selection system already handled this concern. it was just dead weight everywhere.
 
-**Fix:**
-Removed the `quantity` column from `Buyer` entity, removed the parameter from `createBuyerProfile` and `updateBuyerProfile` service methods, removed the field from the controller request parsing, removed the UI input from `BuyerProfileSetup.jsx` and `BuyerDashboard.jsx`, and updated all unit/integration tests.
+**fix:** removed `quantity` from the entity, service methods, controller, all frontend pages, and all tests.
 
 ---
 
-### BUG-27 — Data Initializers Had Too Few CowTypes per Seller
-**Commits:** `128c4a3` — *fixed the data initializers*  and `602de1d` — *fixed the data initializers*
+### BUG-27 — seed sellers had too few cow types
+**commits:** `128c4a3`, `602de1d`
 
-**Bug:**
-Most seed sellers only had 2 cow types. The farm listing pages showed very sparse results, and the group matching system (which filters by breed) would find no matches for most breed searches.
+most seed sellers only had 2 cow types. the farm listing pages looked sparse and the group matching feature (which filters by breed) found no results for most searches.
 
-**Fix:**
-Each of the 10 seed sellers now has 5 cow types — one of each breed (`GRASS_FED`, `ANGUS`, `HERITAGE`, `WAGYU`, `CONVENTIONAL`) — filling the listings with realistic variety.
+**fix:** each of the 10 seed sellers now has 5 cow types, one per breed (`GRASS_FED`, `ANGUS`, `HERITAGE`, `WAGYU`, `CONVENTIONAL`).
 
 ---
 
-## 7. Test Bugs
+## 7. tests
 
 ---
 
-### BUG-28 — `GroupServiceTest` Missing Mock for `groupRepository.findById`
-**Commit:** `25346b7` — *Fixed test cases in GroupServiceTest.java*
+### BUG-28 — `GroupServiceTest` was missing a mock for `groupRepository.findById`
+**commit:** `25346b7`
 
-**Bug:**
-Three tests for `leaveGroup` were missing:
+three `leaveGroup` tests were failing because the service method was updated to call `groupRepository.findById(100L)` but the tests never added a mock for it — so it returned `Optional.empty()` and threw an unexpected exception.
 
-```java
-when(groupRepository.findById(100L)).thenReturn(Optional.of(testGroup));
-```
-
-The `leaveGroup` service method was updated to call `groupRepository.findById` but the tests were not updated, causing them to return `Optional.empty()` and throw an unexpected `RuntimeException`.
-
-**Fix:**
-Added the missing mock to all three affected tests (`leaveGroup_DeletesGroupWhenEmpty`, `leaveGroup_GroupStillHasOtherMembers`, `leaveGroup_NotMember`).
+**fix:** added `when(groupRepository.findById(100L)).thenReturn(Optional.of(testGroup))` to all three affected tests.
 
 ---
 
-### BUG-29 — Unit Test H2 Datasource Username Was Wrong
-**Commit:** `3cc9de6` — *fixed db connection issue*
+### BUG-29 — unit test H2 datasource username was wrong
+**commit:** `3cc9de6`
 
-**Bug:**
 `backend/src/test/resources/application.properties` had:
 
 ```properties
@@ -548,29 +461,24 @@ spring.datasource.username=sa
 spring.datasource.password=PRYM2026#1
 ```
 
-`sa` is the H2 default username, but the password `PRYM2026#1` is the PostgreSQL password. H2 with username `sa` ignores the password by default but this mismatch was inconsistent and caused test startup failures in some configurations.
+`sa` is the H2 default but the password was the postgres one. this mismatch caused startup failures in some test configurations.
 
-**Fix:**
-
-```properties
-spring.datasource.username=postgres
-```
+**fix:** changed username to `postgres`.
 
 ---
 
-### BUG-30 — `SellerControllerTest` Mock Signature Mismatch After `deleteCertification` Refactor
-**Commit:** `a864563`
+### BUG-30 — `CertificationControllerTest` mock didn't match the refactored method signature
+**commit:** `a864563`
 
-**Bug:**
-After `deleteCertification` was changed from `deleteCertification(Long certId)` to `deleteCertification(Long userId, Long certId)`, the `CertificationControllerTest` still had:
+after `deleteCertification(Long certId)` was changed to `deleteCertification(Long userId, Long certId)`, the test still had:
 
 ```java
 verify(certificationService).deleteCertification(5L);
 ```
 
-This no longer matched the new method signature and caused the test to fail.
+this no longer matched and the test failed.
 
-**Fix:**
+**fix:**
 
 ```java
 verify(certificationService).deleteCertification(1L, 5L);
@@ -578,37 +486,37 @@ verify(certificationService).deleteCertification(1L, 5L);
 
 ---
 
-## Summary Table
+## summary
 
-| # | Category | Bug Description | Commit(s) |
-|---|----------|----------------|-----------|
-| 01 | Rating | Rating code double-use race condition | `d5f56fa` |
-| 02 | Rating | Average recalculated from full table instead of stored value | `1b7b196`, `a864563` |
-| 03 | Rating | Lost-update race on seller rating fields | `a864563` |
-| 04 | Rating | Missing `@Column` + duplicate field declarations on Seller | `76bd5bd`, `1b7b196` |
-| 05 | Rating | Missing security config rules for rating endpoints | `f191cf8` |
-| 06 | Certification | `deleteCertification` had no ownership check | `a864563` |
-| 07 | Certification | Missing SELLER role check on mutating cert endpoints | `0339e14`, `a864563` |
-| 08 | Certification | `deleteBySellerId` missing `@Modifying` annotation | `0339e14`, `777e7cc` |
-| 09 | Certification | Silent failure on invalid certification enum name | `38d3b27` |
-| 10 | Saved Farms | `getSavedFarms`/`saveFarm` used non-existent `@PathVariable` | `db2f814` |
-| 11 | Saved Farms | `removeSavedFarm` endpoint had path variable instead of body | `fdeb030` |
-| 12 | Saved Farms | `removeSavedFarm` frontend request missing Content-Type and body | `fdeb030` |
-| 13 | Saved Farms | `removeSavedFarm` frontend still calling old endpoint URL | `f6a3112` |
-| 14 | Saved Farms | `removeSavedFarm` missing null check for `sellerId` | `f6a3112` |
-| 15 | Saved Farms | Filter used reference equality (`!=`) instead of ID comparison | `f6a3112` |
-| 16 | Saved Farms | `saveFarm` allowed duplicate saves with no guard | `8f971b6` |
-| 17 | Seller | `updateSellerProfile` overwrote fields with `null` on partial updates | `792cbd4` |
-| 18 | Seller | Seller profile setup page never sent certifications to backend | `ec38edd` |
-| 19 | Frontend | Save Farm button had `OnClick` (wrong case) and called function on render | `8f971b6` |
-| 20 | Frontend | JSX style used `=` assignment syntax instead of `:` colon | `76bd5bd` |
-| 21 | Frontend | `ProtectedRoute` redirected buyers to wrong URL | `0501e29` |
-| 22 | Frontend | `BuyerDashboard` had confusing "← Back" button with no context | `0501e29` |
-| 23 | Frontend | `getCowTypes` missing `credentials: 'include'` | `f6a3112` |
-| 24 | Frontend | `deleteCowType` crashed on HTTP 204 No Content response | `f6a3112` |
-| 25 | Frontend | `SellerProfileSetup` ran parallel promises that caused a race condition | `777e7cc` |
-| 26 | Model | Dead `quantity` field on `Buyer` propagated through entire stack | `4f27ce1` |
-| 27 | Data | Seed sellers had too few cow types (2 instead of 5) | `128c4a3`, `602de1d` |
-| 28 | Tests | `GroupServiceTest` missing `groupRepository.findById` mock | `25346b7` |
-| 29 | Tests | Unit test H2 datasource username was `sa` instead of `postgres` | `3cc9de6` |
-| 30 | Tests | `CertificationControllerTest` mock didn't match refactored method | `a864563` |
+| # | area | bug | commit(s) |
+|---|------|-----|-----------|
+| 01 | rating | rating code double-use race condition | `d5f56fa` |
+| 02 | rating | average recalculated from full table on every submission | `1b7b196`, `a864563` |
+| 03 | rating | lost-update race on seller rating fields | `a864563` |
+| 04 | rating | missing `@Column` and duplicate field declarations on seller | `76bd5bd`, `1b7b196` |
+| 05 | rating | no security config rules for rating endpoints | `f191cf8` |
+| 06 | certifications | `deleteCertification` had no ownership check | `a864563` |
+| 07 | certifications | bulk cert endpoints missing seller role check | `0339e14`, `a864563` |
+| 08 | certifications | `deleteBySellerId` missing `@Modifying` | `0339e14`, `777e7cc` |
+| 09 | certifications | invalid cert name threw cryptic internal error | `38d3b27` |
+| 10 | saved farms | `getSavedFarms`/`saveFarm` declared non-existent `@PathVariable` | `db2f814` |
+| 11 | saved farms | `removeSavedFarm` endpoint used path variable instead of body | `fdeb030` |
+| 12 | saved farms | remove request missing content-type and body | `fdeb030` |
+| 13 | saved farms | frontend still calling old endpoint URL after rename | `f6a3112` |
+| 14 | saved farms | missing null check for `sellerId` | `f6a3112` |
+| 15 | saved farms | filter used `!=` reference equality instead of ID comparison | `f6a3112` |
+| 16 | saved farms | no guard against saving the same farm twice | `8f971b6` |
+| 17 | seller | `updateSellerProfile` overwrote fields with null on partial updates | `792cbd4` |
+| 18 | seller | seller profile setup never sent certifications to backend | `ec38edd` |
+| 19 | frontend | save farm button used `OnClick` (wrong case) and ran on render | `8f971b6` |
+| 20 | frontend | JSX style object used `=` assignment syntax instead of `:` | `76bd5bd` |
+| 21 | frontend | `ProtectedRoute` sent buyers to wrong URL | `0501e29` |
+| 22 | frontend | buyer dashboard had a pointless "← back" button | `0501e29` |
+| 23 | frontend | `getCowTypes` missing `credentials: 'include'` | `f6a3112` |
+| 24 | frontend | `deleteCowType` crashed on 204 no content response | `f6a3112` |
+| 25 | frontend | seller setup ran profile update and cert save in parallel | `777e7cc` |
+| 26 | model | dead `quantity` field on `Buyer` wired through entire stack | `4f27ce1` |
+| 27 | data | seed sellers only had 2 cow types instead of 5 | `128c4a3`, `602de1d` |
+| 28 | tests | `GroupServiceTest` missing `groupRepository.findById` mock | `25346b7` |
+| 29 | tests | unit test H2 datasource username was `sa` instead of `postgres` | `3cc9de6` |
+| 30 | tests | cert controller test mock didn't match refactored method signature | `a864563` |
