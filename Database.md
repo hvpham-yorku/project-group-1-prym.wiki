@@ -2,7 +2,7 @@
 
 ## Overview
 
-PRYM uses PostgreSQL as its persistent database, running locally on port `5432`.  
+PRYM uses PostgreSQL as its persistent database, running locally on port `5432`.
 Database name: `prymdb`. See `database/README.md` for full setup instructions.
 
 ---
@@ -20,8 +20,14 @@ Database name: `prymdb`. See `database/README.md` for full setup instructions.
 | first_name | VARCHAR(255) | NOT NULL |
 | last_name | VARCHAR(255) | NOT NULL |
 | phone_number | VARCHAR(255) | NOT NULL |
+| zip_code | VARCHAR(255) | nullable |
+| latitude | DOUBLE | nullable — resolved from zip via geocoding |
+| longitude | DOUBLE | nullable — resolved from zip via geocoding |
+| city | VARCHAR(255) | nullable — resolved from zip via Nominatim |
+| state | VARCHAR(255) | nullable — resolved from zip via Nominatim |
+| country | VARCHAR(255) | nullable — resolved from zip via Nominatim |
 | profile_picture | TEXT | Base64 encoded image, nullable |
-| created_at | TIMESTAMP | |
+| created_at | TIMESTAMP | set on insert |
 
 ### sessions
 | Column | Type | Constraints |
@@ -30,25 +36,32 @@ Database name: `prymdb`. See `database/README.md` for full setup instructions.
 | session_id | VARCHAR(255) | UNIQUE, NOT NULL |
 | user_id | BIGINT | FOREIGN KEY → users.id |
 | created_at | TIMESTAMP | NOT NULL |
-| expires_at | TIMESTAMP | NOT NULL |
+| expires_at | TIMESTAMP | NOT NULL — 7 days after creation |
 
 ### buyers
 | Column | Type | Constraints |
 |--------|------|-------------|
 | id | BIGINT | PRIMARY KEY, AUTO INCREMENT |
 | user_id | BIGINT | FOREIGN KEY → users.id, UNIQUE |
-| preferred_cuts | VARCHAR(255) | |
-| quantity | VARCHAR(255) | |
+| preferred_cuts | VARCHAR(255) | nullable |
+
+### saved_farms *(join table)*
+| Column | Type | Constraints |
+|--------|------|-------------|
+| buyer_id | BIGINT | FOREIGN KEY → buyers.id |
+| seller_id | BIGINT | FOREIGN KEY → sellers.id |
 
 ### sellers
 | Column | Type | Constraints |
 |--------|------|-------------|
 | id | BIGINT | PRIMARY KEY, AUTO INCREMENT |
 | user_id | BIGINT | FOREIGN KEY → users.id, UNIQUE |
-| shop_name | VARCHAR(255) | |
-| shop_address | VARCHAR(255) | |
-| description | VARCHAR(255) | |
-| category | VARCHAR(255) | |
+| shop_name | VARCHAR(255) | nullable |
+| shop_address | VARCHAR(255) | nullable |
+| description | VARCHAR(255) | nullable |
+| category | VARCHAR(255) | nullable |
+| average_rating | DOUBLE | NOT NULL, default `0.0` |
+| total_ratings | INTEGER | NOT NULL, default `0` |
 
 ### certifications
 | Column | Type | Constraints |
@@ -56,8 +69,8 @@ Database name: `prymdb`. See `database/README.md` for full setup instructions.
 | id | BIGINT | PRIMARY KEY, AUTO INCREMENT |
 | seller_id | BIGINT | FOREIGN KEY → sellers.id |
 | name | VARCHAR(50) | NOT NULL — `HALAL`, `KOSHER`, `ORGANIC`, `GRASS_FED`, `NON_GMO`, `ANIMAL_WELFARE_APPROVED`, `CONVENTIONAL` |
-| issuing_body | VARCHAR(255) | |
-| expiry_date | DATE | |
+| issuing_body | VARCHAR(255) | nullable |
+| expiry_date | DATE | nullable |
 
 ### cow_types
 | Column | Type | Constraints |
@@ -65,18 +78,18 @@ Database name: `prymdb`. See `database/README.md` for full setup instructions.
 | id | BIGINT | PRIMARY KEY, AUTO INCREMENT |
 | seller_id | BIGINT | FOREIGN KEY → sellers.id |
 | breed | VARCHAR(50) | NOT NULL — `WAGYU`, `ANGUS`, `GRASS_FED`, `HERITAGE`, `CONVENTIONAL` |
-| description | VARCHAR(255) | |
-| price_per_pound | DOUBLE | |
-| available_count | INTEGER | |
+| description | VARCHAR(255) | nullable |
+| price_per_pound | DOUBLE | nullable |
+| available_count | INTEGER | nullable |
 
 ### cows
 | Column | Type | Constraints |
 |--------|------|-------------|
 | id | BIGINT | PRIMARY KEY, AUTO INCREMENT |
 | cow_type_id | BIGINT | FOREIGN KEY → cow_types.id |
-| name | VARCHAR(255) | |
-| estimated_weight_lbs | DOUBLE | |
-| harvest_date | DATE | |
+| name | VARCHAR(255) | nullable |
+| estimated_weight_lbs | DOUBLE | nullable |
+| harvest_date | DATE | nullable |
 | status | VARCHAR(50) | NOT NULL — `OPEN`, `MATCHED`, `PROCESSING` |
 
 ### cow_cuts
@@ -88,6 +101,8 @@ Database name: `prymdb`. See `database/README.md` for full setup instructions.
 | cut_name | VARCHAR(50) | NOT NULL — `CHUCK`, `NECK`, `RIB`, `SHORT_LOIN`, `SIRLOIN`, `ROUND`, `BRISKET`, `PLATE`, `FLANK`, `SHANK_FRONT`, `SHANK_REAR` |
 | side | VARCHAR(10) | NOT NULL — `LEFT` or `RIGHT` |
 | status | VARCHAR(50) | NOT NULL — `AVAILABLE` or `CLAIMED` |
+
+> Every cow auto-generates exactly **22 cow_cuts** on creation (11 cut names × 2 sides).
 
 ### buyer_matches
 | Column | Type | Constraints |
@@ -103,7 +118,8 @@ Database name: `prymdb`. See `database/README.md` for full setup instructions.
 | id | BIGINT | PRIMARY KEY, AUTO INCREMENT |
 | name | VARCHAR(255) | NOT NULL |
 | creator_id | BIGINT | FOREIGN KEY → buyers.id |
-| certifications | VARCHAR(255) | Comma-separated, e.g. `HALAL,ORGANIC` |
+| invite_code | VARCHAR(255) | UNIQUE, NOT NULL — 8-char alphanumeric |
+| certifications | VARCHAR(255) | Comma-separated, e.g. `HALAL,ORGANIC`, nullable |
 | created_at | TIMESTAMP | NOT NULL |
 
 ### buyer_group_members
@@ -114,12 +130,39 @@ Database name: `prymdb`. See `database/README.md` for full setup instructions.
 | buyer_id | BIGINT | FOREIGN KEY → buyers.id |
 | claimed_cuts | VARCHAR(255) | e.g. `Chuck, Rib x2`, nullable |
 
+### group_messages
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGINT | PRIMARY KEY, AUTO INCREMENT |
+| group_id | BIGINT | FOREIGN KEY → buyer_groups.id |
+| sender_id | BIGINT | FOREIGN KEY → users.id |
+| content | VARCHAR(1000) | NOT NULL |
+| sent_at | TIMESTAMP | NOT NULL |
+
+### ratings
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGINT | PRIMARY KEY, AUTO INCREMENT |
+| seller_id | BIGINT | FOREIGN KEY → sellers.id |
+| buyer_id | BIGINT | FOREIGN KEY → buyers.id |
+| score | INTEGER | NOT NULL — `1` to `5` |
+| created_at | TIMESTAMP | set on insert |
+
+### rating_codes
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGINT | PRIMARY KEY, AUTO INCREMENT |
+| seller_id | BIGINT | FOREIGN KEY → sellers.id |
+| code | VARCHAR(255) | UNIQUE, NOT NULL — format `PRYM-XXXXXX` |
+| used | BOOLEAN | NOT NULL — `true` once a buyer submits a rating |
+| created_at | TIMESTAMP | set on insert |
+
 ### items
 | Column | Type | Constraints |
 |--------|------|-------------|
 | id | BIGINT | PRIMARY KEY, AUTO INCREMENT |
 | name | VARCHAR(255) | NOT NULL |
-| description | TEXT | |
+| description | TEXT | nullable |
 
 ---
 
@@ -138,6 +181,12 @@ classDiagram
         -String firstName
         -String lastName
         -String phoneNumber
+        -String zipCode
+        -Double latitude
+        -Double longitude
+        -String city
+        -String state
+        -String country
         -String profilePicture
         -LocalDateTime createdAt
     }
@@ -152,7 +201,6 @@ classDiagram
     class Buyer {
         -Long id
         -String preferredCuts
-        -String quantity
     }
 
     class Seller {
@@ -161,6 +209,8 @@ classDiagram
         -String shopAddress
         -String description
         -String category
+        -double averageRating
+        -int totalRatings
     }
 
     class Certification {
@@ -201,6 +251,7 @@ classDiagram
     class BuyerGroup {
         -Long id
         -String name
+        -String inviteCode
         -String certifications
         -LocalDateTime createdAt
     }
@@ -208,6 +259,25 @@ classDiagram
     class BuyerGroupMember {
         -Long id
         -String claimedCuts
+    }
+
+    class GroupMessage {
+        -Long id
+        -String content
+        -LocalDateTime sentAt
+    }
+
+    class Rating {
+        -Long id
+        -int score
+        -LocalDateTime createdAt
+    }
+
+    class RatingCode {
+        -Long id
+        -String code
+        -boolean used
+        -LocalDateTime createdAt
     }
 
     class Item {
@@ -219,8 +289,11 @@ classDiagram
     User "1" -- "1" Buyer
     User "1" -- "1" Seller
     User "1" -- "*" Session
+    Buyer "*" -- "*" Seller : savedFarms
     Seller "1" *-- "*" Certification
     Seller "1" *-- "*" CowType
+    Seller "1" -- "*" RatingCode
+    Seller "1" -- "*" Rating
     CowType "1" *-- "*" Cow
     Cow "1" *-- "22" CowCut
     Cow "1" -- "*" BuyerMatch
@@ -228,5 +301,8 @@ classDiagram
     BuyerMatch "1" -- "*" CowCut
     Buyer "1" -- "*" BuyerGroup : creates
     BuyerGroup "1" *-- "*" BuyerGroupMember
+    BuyerGroup "1" *-- "*" GroupMessage
     Buyer "1" -- "*" BuyerGroupMember
+    Buyer "1" -- "*" Rating
+    User "1" -- "*" GroupMessage : sends
 ```
