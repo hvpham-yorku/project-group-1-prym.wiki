@@ -23,7 +23,7 @@ PRYM uses **PostgreSQL** as its persistent database. Hibernate (`ddl-auto=update
 | `group_messages` | Chat messages within a buyer group |
 | `ratings` | Buyer-submitted ratings for sellers (score 1–5) |
 | `rating_codes` | One-time codes sellers generate to request a rating |
-| `items` | General item listings |
+| `group_seller_associations` | Lifecycle of group ↔ seller association requests |
 
 ---
 
