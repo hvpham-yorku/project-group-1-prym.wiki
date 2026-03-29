@@ -157,12 +157,21 @@ Database name: `prymdb`. See `database/README.md` for full setup instructions.
 | used | BOOLEAN | NOT NULL — `true` once a buyer submits a rating |
 | created_at | TIMESTAMP | set on insert |
 
-### items
+### group_seller_associations
 | Column | Type | Constraints |
 |--------|------|-------------|
 | id | BIGINT | PRIMARY KEY, AUTO INCREMENT |
-| name | VARCHAR(255) | NOT NULL |
-| description | TEXT | nullable |
+| group_id | BIGINT | FOREIGN KEY → buyer_groups.id, NOT NULL |
+| seller_id | BIGINT | FOREIGN KEY → sellers.id, NOT NULL |
+| status | VARCHAR(50) | NOT NULL — `PENDING_ASSOCIATION`, `ASSOCIATED`, `PENDING_DISASSOCIATION`, `DISASSOCIATED`, `DENIED`, `CANCELLED` |
+| requested_at | TIMESTAMP | NOT NULL — when the group sent the request |
+| responded_at | TIMESTAMP | nullable — when the seller approved or denied |
+| denied_at | TIMESTAMP | nullable — set on denial, used for 24-hr re-request lockdown |
+| disassociation_requested_at | TIMESTAMP | nullable — when the group requested disassociation |
+| disassociation_responded_at | TIMESTAMP | nullable — when the seller responded to disassociation |
+| seller_note | VARCHAR(500) | nullable — optional message from seller on approve/deny |
+
+> A group may only have one non-terminal record at a time. Terminal statuses are `DISASSOCIATED`, `DENIED`, and `CANCELLED`.
 
 ---
 
@@ -280,20 +289,27 @@ classDiagram
         -LocalDateTime createdAt
     }
 
-    class Item {
+    class GroupSellerAssociation {
         -Long id
-        -String name
-        -String description
+        -AssociationStatus status
+        -LocalDateTime requestedAt
+        -LocalDateTime respondedAt
+        -LocalDateTime deniedAt
+        -LocalDateTime disassociationRequestedAt
+        -LocalDateTime disassociationRespondedAt
+        -String sellerNote
     }
 
     User "1" -- "1" Buyer
     User "1" -- "1" Seller
     User "1" -- "*" Session
+    User "1" -- "*" GroupMessage : sends
     Buyer "*" -- "*" Seller : savedFarms
     Seller "1" *-- "*" Certification
     Seller "1" *-- "*" CowType
     Seller "1" -- "*" RatingCode
     Seller "1" -- "*" Rating
+    Seller "1" -- "*" GroupSellerAssociation
     CowType "1" *-- "*" Cow
     Cow "1" *-- "22" CowCut
     Cow "1" -- "*" BuyerMatch
@@ -302,7 +318,7 @@ classDiagram
     Buyer "1" -- "*" BuyerGroup : creates
     BuyerGroup "1" *-- "*" BuyerGroupMember
     BuyerGroup "1" *-- "*" GroupMessage
+    BuyerGroup "1" -- "*" GroupSellerAssociation
     Buyer "1" -- "*" BuyerGroupMember
     Buyer "1" -- "*" Rating
-    User "1" -- "*" GroupMessage : sends
 ```
