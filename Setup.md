@@ -165,7 +165,11 @@ DROP DATABASE prymdb;
 CREATE DATABASE prymdb;
 ```
 Then restart the backend.
-
+if errors presist, navigate to application.properties in backend/src/main/resources and change
+```bash
+spring.jpa.hibernate.ddl-auto=update to 
+spring.jpa.hibernate.ddl-auto=create
+```
 ### Port already in use
 - Backend (8080): stop any other Spring Boot instances — run `taskkill /F /IM java.exe /T` on Windows
 - Frontend (5173): Vite will automatically try the next available port (5174, 5175, etc.)
